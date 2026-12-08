@@ -1,0 +1,16 @@
+{
+  "ManifestVersion": 1,
+
+  "Id": "Arke",
+  "PluginType": "FileAppPlugin",
+  "PluginVersion": "0.1.0",
+  "DisplayName": "Arke",
+  "Authors": [ "Arke" ],
+  "Description": "Listary file application plugin for Arke (Quick Switch, tab folder sync, open and select).",
+  "Homepage": "https://github.com/Koimsurai/Arke",
+  "Icon": "Icon.png",
+
+  "Api": "NetFramework",
+  "ApiVersion": 1,
+  "Entry": "Listary.FileAppPlugin.Arke.dll"
+}
