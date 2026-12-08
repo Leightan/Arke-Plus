@@ -186,6 +186,8 @@ pub(crate) struct SettingsPanel {
     preview_input: Entity<TextInput>,
     /// The message the external preview program is sent when the selection changes.
     switch_input: Entity<TextInput>,
+    /// Target folder for the standalone Win+E shortcut.
+    win_e_folder_input: Entity<TextInput>,
     /// Keyboard shortcuts: search and the key being recorded.
     shortcuts: shortcuts::Page,
     backup: Option<backup::BackupNote>,
@@ -248,10 +250,20 @@ pub(super) enum Browse {
     BackgroundImage,
     OpenWithProgram,
     ImportSettings,
+    WinEFolder,
 }
 
 impl Browse {
     fn request(self, s: &Settings, downloads: Option<PathBuf>) -> crate::shell::PickRequest {
+        if self == Self::WinEFolder {
+            return crate::shell::PickRequest {
+                title: t!("settings.win_e_folder_pick_title").into_owned(),
+                filter_name: String::new(),
+                patterns: String::new(),
+                folder: s.win_e_folder.clone(),
+                folders: true,
+            };
+        }
         let (title, filter_name, patterns, folder) = match self {
             Self::BackgroundImage => (
                 t!("settings.background_pick_title"),
@@ -275,12 +287,14 @@ impl Browse {
                 "*.json",
                 downloads,
             ),
+            Self::WinEFolder => unreachable!(),
         };
         crate::shell::PickRequest {
             title: title.into_owned(),
             filter_name: filter_name.into_owned(),
             patterns: patterns.to_owned(),
             folder,
+            folders: false,
         }
     }
 }
@@ -415,6 +429,20 @@ impl Workspace {
         self.show_settings(window, cx);
     }
 
+    /// Opens Settings directly on the Integration page (for the Win+E fallback notice).
+    pub(super) fn open_settings_integration(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_settings(&OpenSettings, window, cx);
+        if let Some(page) = &self.pages.settings {
+            page.panel.update(cx, |panel, cx| {
+                panel.show_category(registry::PageId::Integration.ix(), cx);
+            });
+        }
+    }
+
     /// Draws the Settings page over the active tab, which was opened for it (a new tab, or one the
     /// last session had it in).
     pub(super) fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -504,6 +532,7 @@ impl Workspace {
             }),
             // Imported even if the page closed meanwhile; only its note then goes nowhere.
             Browse::ImportSettings => backup::import_settings(path, self.settings_view(), cx),
+            Browse::WinEFolder => set(cx, |s| s.win_e_folder = Some(path)),
         }
         cx.notify();
     }
@@ -692,6 +721,23 @@ impl SettingsPanel {
                 this.on_command_input(input, event, |s| &mut s.external_preview_switch, window, cx);
             },
         ));
+        let win_e_folder_input = cx.new(|cx| {
+            let mut input =
+                TextInput::new(t!("settings.win_e_folder_placeholder").to_string(), cx).key_stop();
+            input.set_text(
+                settings
+                    .win_e_folder
+                    .as_ref()
+                    .map_or_default(|p| p.display().to_string()),
+                cx,
+            );
+            input
+        });
+        subscriptions.push(cx.subscribe_in(
+            &win_e_folder_input,
+            window,
+            Self::on_win_e_folder_input,
+        ));
         // The settings change from anywhere (the swatches, an image's context menu, another
         // window): the boxes follow and the page redraws.
         let store = SettingsStore::global(cx);
@@ -763,6 +809,7 @@ impl SettingsPanel {
             copy_input,
             preview_input,
             switch_input,
+            win_e_folder_input,
             shortcuts,
             backup: None,
             dropdown: None,

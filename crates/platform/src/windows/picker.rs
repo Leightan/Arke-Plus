@@ -22,8 +22,9 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTask
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FOS_DONTADDTORECENT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FileOpenDialog,
-    IFileOpenDialog, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
+    FOS_DONTADDTORECENT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
+    FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, SHCreateItemFromParsingName,
+    SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::PCWSTR;
@@ -87,20 +88,23 @@ fn show(pick: &PickRequest, owner: Option<WindowRef>) -> Result<Option<PathBuf>,
     // SAFETY: as above.
     let dialog: IFileOpenDialog =
         unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }?;
-    // SAFETY: as above.
-    unsafe { dialog.SetFileTypes(&filters) }?;
+    if !pick.folders {
+        // SAFETY: as above.
+        unsafe { dialog.SetFileTypes(&filters) }?;
+    }
     // SAFETY: as above.
     unsafe { dialog.SetTitle(PCWSTR(title.as_ptr())) }?;
     // SAFETY: as above.
     let options = unsafe { dialog.GetOptions() }?;
+    let mode_flag = if pick.folders {
+        FOS_PICKFOLDERS
+    } else {
+        FOS_FILEMUSTEXIST
+    };
     // SAFETY: as above.
     unsafe {
         dialog.SetOptions(
-            options
-                | FOS_FILEMUSTEXIST
-                | FOS_PATHMUSTEXIST
-                | FOS_FORCEFILESYSTEM
-                | FOS_DONTADDTORECENT,
+            options | mode_flag | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM | FOS_DONTADDTORECENT,
         )
     }?;
     if let Some(folder) = &pick.folder {
@@ -208,12 +212,26 @@ mod tests {
                 filter_name: "Images".into(),
                 patterns: "*.png;*.jpg".into(),
                 folder: Some(PathBuf::from(r"C:\Users\me\圖片")),
+                folders: false,
             },
         };
         let back: Request =
             serde_json::from_str(&serde_json::to_string(&request).unwrap()).unwrap();
         assert_eq!(back.owner, Some(WindowRef::from_raw(0x1234)));
         assert_eq!(back.pick, request.pick);
+        let folder_request = Request {
+            owner: None,
+            pick: PickRequest {
+                title: "選擇資料夾".into(),
+                filter_name: String::new(),
+                patterns: String::new(),
+                folder: Some(PathBuf::from(r"D:\测试 目录")),
+                folders: true,
+            },
+        };
+        let folder_back: Request =
+            serde_json::from_str(&serde_json::to_string(&folder_request).unwrap()).unwrap();
+        assert_eq!(folder_back.pick, folder_request.pick);
         for result in [
             Ok(Some(PathBuf::from(r"D:\相片\a.png"))),
             Ok(None),

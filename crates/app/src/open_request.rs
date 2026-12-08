@@ -15,7 +15,7 @@ use crate::bench::Bench;
 use crate::cli::Args;
 use crate::explorer::Services;
 use crate::instance::{OpenRequest, Request};
-use crate::workspace::Workspace;
+use crate::workspace::{WinENotice, Workspace};
 use crate::{explorer, instance, platform, settings};
 
 pub(crate) fn unix_ms_now() -> u64 {
@@ -340,6 +340,97 @@ pub(crate) fn open_fresh(cx: &mut App, services: &Services, received: Instant) -
     open_in_front(cx, services, None, None, received, received)
 }
 
+/// Whether `path` exists and can be opened as a folder. Runs off the UI thread.
+pub(crate) fn folder_available(fs: &dyn arke_core::Fs, path: &Path) -> bool {
+    match fs.stat(path) {
+        Ok(entry) if entry.kind == arke_core::EntryKind::Dir => true,
+        Ok(entry) if entry.is_dir_like() => fs.read_dir(path).is_ok(),
+        Ok(_) => false,
+        Err(_) => path.parent().is_none() && fs.read_dir(path).is_ok(),
+    }
+}
+
+/// Opens Arke Home for a standalone Win+E fallback, honoring `single_window` and foreground
+/// activation even when "New windows open to" is set to another location.
+fn open_home_fallback(
+    cx: &mut App,
+    services: &Services,
+    received: Instant,
+) -> Option<gpui::WindowHandle<Workspace>> {
+    if let Some(host) = tab_host(cx)
+        && show_in_tab(cx, host, Target::Home, Vec::new(), None)
+    {
+        return Some(host);
+    }
+    let asked = Some(Asked {
+        target: Target::Home,
+        select: Vec::new(),
+    });
+    let window = open_explorer_window(cx, services, asked, None, Instant::now(), Some(received))?;
+    let shown = window.update(cx, |_, window, _| {
+        bring_to_front(window, None);
+    });
+    if shown.is_ok() {
+        cx.activate(true);
+    }
+    shown.is_ok().then_some(window)
+}
+
+/// Standalone Win+E: verifies the configured folder off the UI thread and opens it with the
+/// existing single-window and foreground behavior; if unset or unavailable, opens Arke Home and
+/// shows an actionable notice so the shortcut never fails silently.
+pub(crate) fn open_win_e_folder(
+    cx: &mut App,
+    services: &Services,
+    folder: Option<PathBuf>,
+    received: Instant,
+) {
+    crate::resident::leave();
+    let Some(path) = folder else {
+        if let Some(window) = open_home_fallback(cx, services, received) {
+            let _ = window.update(cx, |ws, _, cx| {
+                ws.show_win_e_notice(Some(WinENotice::Unset), cx);
+            });
+        }
+        return;
+    };
+    let services = services.clone();
+    cx.spawn(async move |cx| {
+        let (tx, rx) = flume::bounded(1);
+        let fs = Arc::clone(&services.fs);
+        let check = path.clone();
+        explorer::spawn_thread("win-e-check", move || {
+            let _ = tx.send(folder_available(&*fs, &check));
+        });
+        let available = rx.recv_async().await.unwrap_or(false);
+        cx.update(|cx| {
+            if available {
+                if let Some(window) = open_target_in(
+                    cx,
+                    &services,
+                    Target::Folder(path),
+                    &[],
+                    None,
+                    Some(received),
+                ) {
+                    let _ = window.update(cx, |ws, _, cx| ws.show_win_e_notice(None, cx));
+                }
+            } else {
+                log::warn!(
+                    "Win+E target folder unavailable, opening Home instead: {}",
+                    path.display()
+                );
+                if let Some(window) = open_home_fallback(cx, &services, received) {
+                    let _ = window.update(cx, |ws, _, cx| {
+                        ws.show_win_e_notice(Some(WinENotice::Missing(path)), cx);
+                    });
+                }
+            }
+        });
+    })
+    .detach();
+}
+
 /// What a tab opened with no folder shows, after "New windows open to": the last tabs are open
 /// already, so that one shows Home, as a second window does (#178).
 fn fresh_tab(start: settings::StartLocation, last: Option<PathBuf>, home: PathBuf) -> Target {
@@ -533,5 +624,22 @@ mod tests {
             fresh_tab(StartLocation::LastFolder, None, home()),
             Target::Folder(home())
         );
+    }
+
+    #[test]
+    fn folder_available_checks_existing_missing_and_file_paths() {
+        let fs = arke_core::fake::FakeFs::new();
+        fs.insert_dir(
+            r"D:\",
+            vec![
+                arke_core::Entry::new("测试 目录", arke_core::EntryKind::Dir, 0, None, 0),
+                arke_core::Entry::new("note.txt", arke_core::EntryKind::File, 12, None, 0),
+            ],
+        );
+        fs.insert_dir(r"D:\测试 目录", vec![]);
+        assert!(folder_available(&*fs, Path::new(r"D:\")));
+        assert!(folder_available(&*fs, Path::new(r"D:\测试 目录")));
+        assert!(!folder_available(&*fs, Path::new(r"D:\note.txt")));
+        assert!(!folder_available(&*fs, Path::new(r"D:\missing")));
     }
 }

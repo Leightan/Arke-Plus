@@ -1188,6 +1188,31 @@ pub(super) static ROWS: &[Row] = &[
     .windows()
     .holds(on_off!(win_e_opens_arke)),
     Row::new(
+        (P::Integration, G::WindowsShell, 25),
+        "win-e-shortcut",
+        "settings.win_e_shortcut",
+        startup::win_e_shortcut,
+    )
+    .words(&["win+e", "hotkey", "shortcut", "folder"])
+    .windows()
+    .holds(on_off!(win_e_shortcut)),
+    Row::new(
+        (P::Integration, G::WindowsShell, 26),
+        "win-e-folder",
+        "settings.win_e_folder",
+        startup::win_e_folder,
+    )
+    .sub()
+    .words(&["win+e", "folder", "path"])
+    .windows()
+    .holds(plain!(win_e_folder, |s| s
+        .win_e_folder
+        .as_ref()
+        .map_or_else(
+            || t!("settings.value_none"),
+            |p| Cow::Owned(p.display().to_string()),
+        ))),
+    Row::new(
         (P::Integration, G::WindowsShell, 30),
         "start-menu",
         "settings.start_menu",

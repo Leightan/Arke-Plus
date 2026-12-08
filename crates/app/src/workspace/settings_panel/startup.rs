@@ -4,14 +4,19 @@
 //! copy writes nothing outside its folder, so what would is dimmed there (#345).
 
 use std::borrow::Cow;
+use std::path::PathBuf;
 
-use gpui::{AnyElement, App, Context, div, prelude::*};
+use gpui::{AnyElement, App, ClickEvent, Context, Entity, Focusable as _, Window, div, prelude::*};
 use rust_i18n::t;
 
-use super::rows::{card, choice, needs, sub_row, sub_row_with, switch};
-use super::{Page, SettingsPanel};
+use super::rows::{
+    card, choice, command_field, needs, set, sub_row, sub_row_with, switch, text_button,
+};
+use super::{Browse, Page, SettingsEvent, SettingsPanel};
 use crate::assets::Icon;
 use crate::settings::StartLocation;
+use crate::text_input::{InputEvent, TextInput};
+use crate::theme;
 
 /// `row`, dimmed in a portable copy.
 fn unless_portable(row: AnyElement) -> AnyElement {
@@ -159,6 +164,79 @@ pub(super) fn win_e(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement 
             },
         ),
     ))
+}
+
+/// Standalone Win+E shortcut: only intercepts Win+E with the keyboard hook and opens a chosen
+/// folder, without registering Arke as the folder handler or watching File Explorer windows.
+pub(super) fn win_e_shortcut(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Bolt,
+        t!("settings.win_e_shortcut"),
+        Some(t!("settings.win_e_shortcut_desc")),
+        switch("win-e-shortcut", p.s.win_e_shortcut, |st| {
+            st.win_e_shortcut = !st.win_e_shortcut;
+            // Keeping Arke resident lets Win+E keep working after windows close.
+            if st.win_e_shortcut {
+                st.keep_running = true;
+            }
+        }),
+    )
+}
+
+/// Target folder for [`win_e_shortcut`]: a path field (paste or type) with Browse and Clear.
+pub(super) fn win_e_folder(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    let input = &p.panel.win_e_folder_input;
+    let focused = input.focus_handle(cx).is_focused(p.window);
+    let browse = text_button(
+        "win-e-folder-browse",
+        t!("settings.browse"),
+        cx.listener(|_, _: &ClickEvent, _, cx| {
+            cx.emit(SettingsEvent::Browse(Browse::WinEFolder));
+        }),
+    );
+    let control = div()
+        .flex()
+        .items_center()
+        .gap(theme::s_8())
+        .child(command_field((input, focused)))
+        .child(browse)
+        .when(p.s.win_e_folder.is_some(), |d| {
+            d.child(text_button(
+                "win-e-folder-clear",
+                t!("settings.background_clear"),
+                |_, _, cx| set(cx, |st| st.win_e_folder = None),
+            ))
+        })
+        .into_any_element();
+    sub_row_with(
+        t!("settings.win_e_folder"),
+        Some(t!("settings.win_e_folder_desc")),
+        control,
+    )
+}
+
+impl SettingsPanel {
+    /// Saves the standalone Win+E folder path as typed or pasted (stripping quotes from Explorer's
+    /// "Copy as path"); Enter and Esc return focus to the page.
+    pub(super) fn on_win_e_folder_input(
+        &mut self,
+        input: &Entity<TextInput>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let raw = input.read(cx).committed_text();
+        let trimmed = raw.trim().trim_matches('"').trim();
+        let path = (!trimmed.is_empty()).then(|| PathBuf::from(trimmed));
+        set(cx, move |s| {
+            if s.win_e_folder != path {
+                s.win_e_folder = path;
+            }
+        });
+        if matches!(event, InputEvent::Confirm | InputEvent::Cancel) {
+            window.focus(&self.focus, cx);
+        }
+    }
 }
 
 /// The Start menu shortcut; not shown for an installed copy, whose installer made one.

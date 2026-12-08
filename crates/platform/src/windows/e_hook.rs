@@ -438,7 +438,7 @@ fn run(stop: &Event, refresh: &Event, stopped: &AtomicBool) {
         }
     };
     let mut installed = Instant::now();
-    log::info!("Win+E hook: on (Windows sends Win+E straight to File Explorer here)");
+    log::info!("Win+E hook: on");
     let handles = [*stop.0, *refresh.0];
     let mut msg = MSG::default();
     // Whether a failed wait was logged already.

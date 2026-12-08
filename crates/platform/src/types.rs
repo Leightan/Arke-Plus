@@ -873,17 +873,20 @@ pub struct CloudScan {
     pub not_synced: Vec<Arc<str>>,
 }
 
-/// What a file dialog asks for (Settings' Browse buttons).
+/// What a file or folder dialog asks for (Settings' Browse buttons).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PickRequest {
     /// Dialog title.
     pub title: String,
-    /// Name of the file type filter ("Images").
+    /// Name of the file type filter ("Images"); unused when [`folders`](Self::folders) is true.
     pub filter_name: String,
-    /// Its patterns, `;`-separated (`*.png;*.jpg`).
+    /// Its patterns, `;`-separated (`*.png;*.jpg`); unused when [`folders`](Self::folders) is true.
     pub patterns: String,
     /// Folder to open in (that of the current choice), or the dialog's own default.
     pub folder: Option<PathBuf>,
+    /// Pick a folder instead of a file (`FOS_PICKFOLDERS`).
+    #[serde(default)]
+    pub folders: bool,
 }
 
 #[cfg(test)]

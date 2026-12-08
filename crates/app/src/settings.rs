@@ -1048,6 +1048,12 @@ pub(crate) struct Settings {
     /// With `open_folders_in_arke`, Win+E and File Explorer started from the taskbar or Start
     /// (the same verb) open Arke too. Off: File Explorer started on purpose stays File Explorer.
     pub(crate) win_e_opens_arke: bool,
+    /// Standalone Win+E shortcut: only intercepts Win+E with a keyboard hook and opens
+    /// [`win_e_folder`](Self::win_e_folder) without registering as the folder handler or watching
+    /// File Explorer windows.
+    pub(crate) win_e_shortcut: bool,
+    /// Target folder opened by Win+E when [`win_e_shortcut`](Self::win_e_shortcut) is on.
+    pub(crate) win_e_folder: Option<PathBuf>,
     /// One window: folders from other programs (#11), Win+E and Arke started again open as a tab
     /// in the window used last instead of a window of their own. "Open in new window" still opens
     /// one. Before 0.7 `open_external_in_tab` (see [`Settings::migrate_single_window`]).
@@ -1312,6 +1318,8 @@ impl Default for Settings {
             keep_running: true,
             open_folders_in_arke: false,
             win_e_opens_arke: false,
+            win_e_shortcut: false,
+            win_e_folder: None,
             single_window: true,
             nav_scope: NavScope::AcrossTabs,
             swipe_nav: true,
@@ -4104,5 +4112,29 @@ mod tests {
             serde_json::json!([1, 2])
         );
         assert_eq!(settings.remote_places[1].other["label"], "A");
+    }
+
+    /// Older settings files without the standalone Win+E fields load with the shortcut off and no
+    /// folder; configured paths with Chinese characters and spaces survive save and reload.
+    #[test]
+    fn standalone_win_e_defaults_off_and_round_trips() {
+        let old = decode(br#"{"open_folders_in_arke":false,"win_e_opens_arke":false}"#).unwrap();
+        assert!(!old.win_e_shortcut);
+        assert_eq!(old.win_e_folder, None);
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        let target = PathBuf::from(r"D:\测试 目录\项目 文件夹");
+        let saved = Settings {
+            win_e_shortcut: true,
+            win_e_folder: Some(target.clone()),
+            ..Settings::default()
+        };
+        save(&file, &saved).unwrap();
+        let loaded = load(&file).unwrap();
+        assert!(loaded.win_e_shortcut);
+        assert_eq!(loaded.win_e_folder, Some(target));
+        assert!(!loaded.open_folders_in_arke);
+        assert!(!loaded.win_e_opens_arke);
     }
 }

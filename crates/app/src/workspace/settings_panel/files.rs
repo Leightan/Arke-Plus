@@ -359,16 +359,19 @@ impl SettingsPanel {
         }
     }
 
-    /// The command lines and the download route follow the settings changed elsewhere (a
-    /// reset, its undo, an import), while they don't have the keyboard.
+    /// The command lines, download route and Win+E target folder follow settings changed elsewhere
+    /// (Browse, Clear, reset, undo, import), while they don't have the keyboard.
     pub(super) fn sync_text_boxes(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let (copy, preview, switch, route) = {
+        let (copy, preview, switch, route, win_e_folder) = {
             let s = &SettingsStore::global(cx).read(cx).settings;
             (
                 s.external_copy.clone(),
                 s.external_preview.clone(),
                 s.external_preview_switch.clone(),
                 s.update_route.clone(),
+                s.win_e_folder
+                    .as_ref()
+                    .map_or_default(|p| p.display().to_string()),
             )
         };
         for (input, text) in [
@@ -376,6 +379,7 @@ impl SettingsPanel {
             (self.preview_input.clone(), preview),
             (self.switch_input.clone(), switch),
             (self.route_input.clone(), route),
+            (self.win_e_folder_input.clone(), win_e_folder),
         ] {
             if input.focus_handle(cx).is_focused(window) {
                 continue;

@@ -49,8 +49,19 @@ pub(super) struct Pages {
     pub(super) welcome_tip: bool,
     /// The notice in the corner after an update that didn't open What's new by itself.
     pub(super) updated_notice: Option<super::whats_new_page::UpdatedNotice>,
+    /// The notice in the corner when Win+E fell back to Home because its folder was unavailable or unset.
+    pub(super) win_e_notice: Option<WinENotice>,
     /// The tab a page tab is being opened from, until the page takes it as its opener.
     opener: Option<EntityId>,
+}
+
+/// Why standalone Win+E opened Home instead of a folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum WinENotice {
+    /// The configured folder does not exist or is not a folder.
+    Missing(PathBuf),
+    /// Standalone Win+E is on, but no target folder has been chosen yet.
+    Unset,
 }
 
 /// Which page a list view shows.

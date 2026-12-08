@@ -3,13 +3,14 @@
 //! Win+E, the update route, the language), drives coming and going, folders renamed outside
 //! Arke, and file type names.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::App;
 
 use crate::explorer::Services;
-use crate::open_request::{answer_taken_over, open_fresh};
+use crate::open_request::{answer_taken_over, open_fresh, open_win_e_folder};
 use crate::{
     explorer, media, paths, platform, remote_shell, settings, theme, update, update_route,
     workspace,
@@ -225,11 +226,39 @@ pub(crate) fn follow_takeover_setting(
         .detach();
 }
 
-/// "Win+E opens Arke too" on PCs where Windows sends Win+E straight to File Explorer instead of
-/// asking the registration (`platform/src/windows/e_hook.rs`, #34): while the setting is on and Arke stays in the
-/// background, a keyboard hook takes Win+E there. Everywhere else the registration does the job and
-/// no hook runs. Windows can switch that path on or off when Explorer restarts, so it is looked at
-/// again every half minute (one registry read, off the UI thread).
+/// What the Win+E keyboard hook does when enabled.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum WinEMode {
+    /// Hook off: Windows handles Win+E.
+    Off,
+    /// Standalone Win+E shortcut: open the configured folder without touching folder registration
+    /// or watching File Explorer windows.
+    CustomFolder(Option<PathBuf>),
+    /// "Open folders in Arke" + "Win+E too" on PCs where Windows skips the folder registration.
+    TakeoverFresh,
+}
+
+fn win_e_mode(s: &settings::Settings, direct_launch: bool, takeover_allowed: bool) -> WinEMode {
+    if s.win_e_shortcut {
+        WinEMode::CustomFolder(s.win_e_folder.clone())
+    } else if takeover_allowed
+        && s.open_folders_in_arke
+        && s.win_e_opens_arke
+        && s.keep_running
+        && direct_launch
+    {
+        WinEMode::TakeoverFresh
+    } else {
+        WinEMode::Off
+    }
+}
+
+/// Win+E keyboard hook (`platform/src/windows/e_hook.rs`, #34):
+/// - Standalone mode (`win_e_shortcut`): starts/stops solely from its own switch, without
+///   depending on Windows' direct-launch check, folder registration or Explorer window watching.
+/// - Takeover mode (`open_folders_in_arke` + `win_e_opens_arke` + `keep_running`): runs only on
+///   PCs where Windows sends Win+E straight to File Explorer instead of asking the registration,
+///   checked off the UI thread every half minute.
 pub(crate) fn follow_win_e_hook(
     store: &gpui::Entity<settings::SettingsStore>,
     services: &Services,
@@ -240,24 +269,54 @@ pub(crate) fn follow_win_e_hook(
     // `ARKE_WIN_E_HOOK` acts as if Windows sent Win+E straight to File Explorer, so the hook can be
     // checked end to end on a PC without that (live checks also set `ARKE_NO_FOLDER_HANDLER`).
     let forced = std::env::var_os("ARKE_WIN_E_HOOK").is_some();
-    if !forced && !platform::takeover::registration_allowed() {
-        return;
-    }
+    let takeover_allowed = forced || platform::takeover::registration_allowed();
     let (tx, rx) = flume::bounded::<()>(4);
-    let services = services.clone();
-    cx.spawn(async move |cx| {
-        while rx.recv_async().await.is_ok() {
-            // Logged here rather than in the hook, which must answer Windows at once. Only this
-            // key is ever logged.
-            log::info!("Win+E hook: took Win+E");
-            // Like starting Arke: where Settings › "New windows open to" says, last tabs
-            // included (#73); in single window mode, a tab there.
-            cx.update(|cx| open_fresh(cx, &services, Instant::now()));
-        }
-    })
-    .detach();
     let hook: Rc<RefCell<Option<platform::takeover::KeyHook>>> = Rc::default();
     let direct_launch = Rc::new(Cell::new(false));
+    {
+        let services = services.clone();
+        let store = store.downgrade();
+        let direct_launch = Rc::clone(&direct_launch);
+        cx.spawn(async move |cx| {
+            while rx.recv_async().await.is_ok() {
+                let received = Instant::now();
+                // Logged here rather than in the hook, which must answer Windows at once. Only
+                // this key is ever logged.
+                log::info!("Win+E hook: took Win+E");
+                let Some(store) = store.upgrade() else {
+                    return;
+                };
+                cx.update(|cx| {
+                    let mode = win_e_mode(
+                        &store.read(cx).settings,
+                        direct_launch.get(),
+                        takeover_allowed,
+                    );
+                    match mode {
+                        WinEMode::CustomFolder(folder) => {
+                            open_win_e_folder(cx, &services, folder, received);
+                        }
+                        WinEMode::TakeoverFresh => {
+                            // Like starting Arke: where Settings › "New windows open to" says,
+                            // last tabs included (#73); in single window mode, a tab there.
+                            open_fresh(cx, &services, received);
+                        }
+                        WinEMode::Off => {}
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+    // Remove the hook cleanly when Arke exits so Win+E returns to Windows at once.
+    {
+        let hook = Rc::clone(&hook);
+        cx.on_app_quit(move |_| {
+            *hook.borrow_mut() = None;
+            async {}
+        })
+        .detach();
+    }
     let apply = {
         let direct_launch = Rc::clone(&direct_launch);
         move |store: &settings::SettingsStore| {
@@ -265,11 +324,8 @@ pub(crate) fn follow_win_e_hook(
             if !store.loaded {
                 return;
             }
-            let s = &store.settings;
-            let wanted = s.open_folders_in_arke
-                && s.win_e_opens_arke
-                && s.keep_running
-                && direct_launch.get();
+            let wanted =
+                win_e_mode(&store.settings, direct_launch.get(), takeover_allowed) != WinEMode::Off;
             let mut hook = hook.borrow_mut();
             if wanted && hook.is_none() {
                 *hook = platform::takeover::KeyHook::start(tx.clone());
@@ -279,10 +335,14 @@ pub(crate) fn follow_win_e_hook(
         }
     };
     let apply = Rc::new(apply);
+    apply(store.read(cx));
     {
         let apply = Rc::clone(&apply);
         cx.observe(store, move |store, cx| apply(store.read(cx)))
             .detach();
+    }
+    if !takeover_allowed {
+        return;
     }
     let store = store.downgrade();
     cx.spawn(async move |cx| {
@@ -423,5 +483,39 @@ fn apply_language(locale: &str, cx: &mut App) {
     }
     if changed {
         cx.refresh_windows();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn standalone_win_e_runs_independently_of_folder_takeover_and_direct_launch() {
+        let mut s = settings::Settings::default();
+        assert_eq!(win_e_mode(&s, false, false), WinEMode::Off);
+        assert_eq!(win_e_mode(&s, true, true), WinEMode::Off);
+
+        // Turning on standalone Win+E activates the hook even when folder takeover is off,
+        // Windows direct launch is off, and registry takeover is disallowed (e.g. portable).
+        let folder = PathBuf::from(r"D:\我的资料\工作 目录");
+        s.win_e_shortcut = true;
+        s.win_e_folder = Some(folder.clone());
+        assert_eq!(
+            win_e_mode(&s, false, false),
+            WinEMode::CustomFolder(Some(folder))
+        );
+
+        // Turning it off returns Win+E to Windows when takeover is off.
+        s.win_e_shortcut = false;
+        assert_eq!(win_e_mode(&s, true, true), WinEMode::Off);
+
+        // Existing takeover Win+E still requires takeover + direct launch + allowed registration.
+        s.open_folders_in_arke = true;
+        s.win_e_opens_arke = true;
+        s.keep_running = true;
+        assert_eq!(win_e_mode(&s, false, true), WinEMode::Off);
+        assert_eq!(win_e_mode(&s, true, false), WinEMode::Off);
+        assert_eq!(win_e_mode(&s, true, true), WinEMode::TakeoverFresh);
     }
 }

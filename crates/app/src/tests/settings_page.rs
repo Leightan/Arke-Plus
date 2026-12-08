@@ -687,3 +687,120 @@ fn the_drag_default_dropdown_shows_and_changes_the_setting(cx: &mut TestAppConte
         "Enter closes the list"
     );
 }
+
+/// Settings › Integration: standalone Win+E toggle does not turn on folder takeover, and its
+/// folder Browse button requests a folder picker and saves paths with Chinese characters and
+/// spaces.
+#[gpui::test]
+fn standalone_win_e_setting_picks_folder_without_enabling_takeover(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (_ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\o");
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1400.)));
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.page_integration"));
+    cx.run_until_parked();
+
+    assert!(!settings(cx).win_e_shortcut);
+    assert_eq!(settings(cx).win_e_folder, None);
+
+    let toggle = cx
+        .debug_bounds("win-e-shortcut")
+        .expect("standalone Win+E switch is drawn");
+    cx.simulate_click(toggle.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    let s = settings(cx);
+    assert!(s.win_e_shortcut && s.keep_running);
+    assert!(!s.open_folders_in_arke && !s.win_e_opens_arke);
+
+    let picked = PathBuf::from(r"D:\工作 空间\中文目录");
+    shell.picks.lock().push(Some(picked.clone()));
+    press_as(
+        cx,
+        "Button",
+        &format!("{}, {}", t!("settings.win_e_folder"), t!("settings.browse")),
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !shell.picks.lock().is_empty() {
+        assert!(Instant::now() < deadline, "folder dialog never ran");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for _ in 0..20 {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(settings(cx).win_e_folder, Some(picked));
+    let request = shell.pick_requests.lock().last().cloned().unwrap();
+    assert!(request.folders, "folder picker flag set: {request:?}");
+
+    // Clear resets the target folder without turning off the shortcut or affecting takeover.
+    let clear = cx
+        .debug_bounds("win-e-folder-clear")
+        .expect("Clear button appears once a folder is set");
+    cx.simulate_click(clear.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(settings(cx).win_e_folder, None);
+    assert!(settings(cx).win_e_shortcut);
+}
+
+/// Standalone Win+E opens the configured folder in a tab (single window mode), switches to a new
+/// folder when changed, and falls back to Home with an actionable notice when the folder is gone.
+#[gpui::test]
+fn standalone_win_e_opens_folder_and_falls_back_to_home_with_notice(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let first = PathBuf::from(r"D:\测试 目录");
+    let second = PathBuf::from(r"D:\新 目录");
+    fs.insert_dir(r"D:\", vec![dir("测试 目录"), dir("新 目录"), dir("start")]);
+    fs.insert_dir(r"D:\start", vec![file("a.txt", 1)]);
+    fs.insert_dir(&first, vec![file("one.txt", 1)]);
+    fs.insert_dir(&second, vec![file("two.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"D:\start");
+    let services = ws.read_with(cx, |ws, cx| ws.active_view().read(cx).services.clone());
+
+    let trigger = |cx: &mut VisualTestContext, folder: Option<PathBuf>| {
+        let services = services.clone();
+        cx.update(|_, cx| {
+            crate::open_request::open_win_e_folder(cx, &services, folder, Instant::now());
+        });
+        for _ in 0..30 {
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+
+    // Valid target folder opens in a tab of the existing window (single_window defaults to true).
+    trigger(cx, Some(first));
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "first Win+E folder", loaded(r"D:\测试 目录"));
+    assert!(cx.debug_bounds("win-e-notice").is_none());
+
+    // Changing the folder opens the new target next time.
+    trigger(cx, Some(second));
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "second Win+E folder", loaded(r"D:\新 目录"));
+    assert!(cx.debug_bounds("win-e-notice").is_none());
+
+    // Missing target folder falls back to Home and displays the corner notice with Open Settings.
+    let missing = PathBuf::from(r"D:\已删除 目录");
+    trigger(cx, Some(missing));
+    assert!(
+        cx.debug_bounds("win-e-notice").is_some(),
+        "missing folder shows the Win+E fallback notice"
+    );
+    let open_settings = cx
+        .debug_bounds("win-e-notice-settings")
+        .expect("notice offers Open Settings");
+    cx.simulate_click(open_settings.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("win-e-notice").is_none(),
+        "clicking Open Settings dismisses the notice"
+    );
+    assert!(
+        cx.debug_bounds("win-e-shortcut").is_some(),
+        "Open Settings jumps straight to Settings › Integration"
+    );
+}

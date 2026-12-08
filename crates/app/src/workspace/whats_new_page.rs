@@ -1225,7 +1225,8 @@ impl Workspace {
     /// note or a newer update's notice.
     pub(super) fn render_updated_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let notice = self.pages.updated_notice.as_ref()?;
-        if self.pages.welcome_tip || UpdateState::has_news(cx) {
+        if self.pages.welcome_tip || self.pages.win_e_notice.is_some() || UpdateState::has_news(cx)
+        {
             return None;
         }
         let title = t!("whats_new.notice_title", version = notice.version).into_owned();

@@ -6,11 +6,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arke_core::NavKind;
-use gpui::{App, Context, Window};
+use gpui::{AnimationExt as _, AnyElement, App, Context, Window, div, prelude::*, svg};
+use rust_i18n::t;
 
-use super::{Pane, Workspace};
+use super::{Pane, WinENotice, Workspace};
+use crate::a11y::A11yExt as _;
+use crate::assets::Icon;
 use crate::explorer::Explorer;
 use crate::shell::WindowRef;
+use crate::theme;
 
 /// Orders the marks "Open folders in Arke" leaves on the tabs it opens early (#285), across windows:
 /// a late File Explorer window uses the newest. A count, not a clock.
@@ -306,6 +310,109 @@ impl Workspace {
             e.focus_computer_search(&crate::explorer::FocusComputerSearch, window, cx);
         });
         cx.notify();
+    }
+
+    /// Shows or clears the corner notice explaining why standalone Win+E fell back to Home.
+    pub(crate) fn show_win_e_notice(&mut self, notice: Option<WinENotice>, cx: &mut Context<Self>) {
+        if self.pages.win_e_notice != notice {
+            self.pages.win_e_notice = notice;
+            cx.notify();
+        }
+    }
+
+    /// The corner notice when standalone Win+E opened Home because its target folder was missing
+    /// or unset: names the path, offers "Open Settings", and closes with ×.
+    pub(super) fn render_win_e_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let notice = self.pages.win_e_notice.as_ref()?;
+        let (title, body) = match notice {
+            WinENotice::Missing(path) => (
+                t!("win_e.fallback_title").into_owned(),
+                t!("win_e.fallback_body", path = path.display().to_string()).into_owned(),
+            ),
+            WinENotice::Unset => (
+                t!("win_e.unset_title").into_owned(),
+                t!("win_e.unset_body").into_owned(),
+            ),
+        };
+        let spoken = format!("{title}. {body}");
+        let workspace = cx.weak_entity();
+        let open = super::update_page::button(
+            "win-e-notice-settings",
+            t!("win_e.open_settings"),
+            true,
+            move |_, window, cx| {
+                let _ = workspace.update(cx, |ws, cx| {
+                    ws.pages.win_e_notice = None;
+                    ws.open_settings_integration(window, cx);
+                    cx.notify();
+                });
+            },
+        );
+        let workspace = cx.weak_entity();
+        let close = crate::components::IconButton::new(
+            "win-e-notice-close",
+            Icon::Close,
+            t!("palette.hint_close"),
+        )
+        .size(crate::components::IconButtonSize::Medium)
+        .quiet()
+        .into_div()
+        .on_click(move |_, _, cx| {
+            let _ = workspace.update(cx, |ws, cx| {
+                ws.pages.win_e_notice = None;
+                cx.notify();
+            });
+        });
+        Some(crate::motion::corner_card(
+            div()
+                .id("win-e-notice")
+                .debug_selector(|| "win-e-notice".to_owned())
+                .a11y_live(gpui::Role::Status, spoken)
+                .occlude()
+                .w_full()
+                .p(theme::s_16())
+                .flex()
+                .flex_col()
+                .gap(theme::s_12())
+                .rounded(theme::r_12())
+                .bg(theme::overlay())
+                .shadow(theme::elev_float())
+                .text_size(theme::fs_13())
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(theme::s_12())
+                        .child(
+                            svg()
+                                .path(Icon::Folder.path())
+                                .flex_none()
+                                .mt(theme::s_2())
+                                .size(theme::icon())
+                                .text_color(theme::signal()),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(theme::s_4())
+                                .child(
+                                    div()
+                                        .text_size(theme::fs_14())
+                                        .font_weight(theme::FW_STRONG)
+                                        .child(title),
+                                )
+                                .child(div().text_color(theme::text_muted()).child(body)),
+                        )
+                        .child(close),
+                )
+                .child(div().flex().justify_end().child(open))
+                .with_animation("win-e-notice-appear", crate::motion::enter(), |el, t| {
+                    crate::motion::slide_in(el, t, 0., crate::motion::SLIDE)
+                }),
+        ))
     }
 
     /// A window opened for a search is one opened for what was asked, like a folder: "New windows

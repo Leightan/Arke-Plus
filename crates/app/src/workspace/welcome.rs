@@ -1638,7 +1638,10 @@ impl Workspace {
     /// again, until its × is clicked. Read out as it appears; it doesn't take the keyboard. An
     /// update's notice, which takes the same corner, goes first.
     pub(super) fn render_welcome_tip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.pages.welcome_tip || crate::update::UpdateState::has_news(cx) {
+        if !self.pages.welcome_tip
+            || self.pages.win_e_notice.is_some()
+            || crate::update::UpdateState::has_news(cx)
+        {
             return None;
         }
         let text = t!("welcome.tip").into_owned();
