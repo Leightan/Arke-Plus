@@ -1,3 +1,17 @@
+> [!NOTE]
+> **Upstream Attribution & Modification Notice (AGPL-3.0 §5(a))**
+>
+> This repository (`Arke-Plus`) is an **unofficial modified fork** of **[Arke](https://github.com/Koimsurai/Arke)**, originally authored by **[Koimsurai](https://github.com/Koimsurai)**, based on release **`v0.12.1`** (commit `7676050`).
+>
+> - **Original Project**: <https://github.com/Koimsurai/Arke> (Original Author: [Koimsurai](https://github.com/Koimsurai))
+> - **License**: [AGPL-3.0-only](LICENSE) — all original license texts, copyright notices, [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) are preserved verbatim, and all additions in this fork are released under the same `AGPL-3.0-only` license.
+> - **Modified by**: [Leightan](https://github.com/Leightan) on **2026-12-10**
+> - **Summary of Modifications**:
+>   1. **Standalone `Win+E` custom folder shortcut** (`1055e9a`): Open a user-specified folder via `Win+E` without taking over Windows File Explorer, folder open handlers, or Explorer/desktop context menus.
+>   2. **Native Listary V6 `FileAppPlugin`** (`b2d8bb7`, `8950465`, `tools/listary-plugin/`): Implements all 9 `FileAppPluginFeatures` (`GetTabs`, `GetFolder`, `OpenFolder`, `OpenFolderAndSelectFile`, `OpenFile`) for Arke.
+>   3. **Direct type-to-search across subfolders** (`f21fbcd`): Optional `type_to_search` setting (`Settings › Search`) allowing direct typing / IME input in a directory to search the current folder and all subfolders.
+> - **Disclaimer**: Official Arke releases are published exclusively by the original author at <https://github.com/Koimsurai/Arke/releases>. This fork is independently maintained and is not affiliated with or endorsed by Koimsurai.
+
 <p align="center"><img src="crates/app/assets/brand/arke.svg" width="96" alt="Arke logo"></p>
 
 <h1 align="center">Arke</h1>

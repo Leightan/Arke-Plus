@@ -1,3 +1,17 @@
+> [!NOTE]
+> **原作者声明与修改说明（遵守 AGPL-3.0 第 5(a) 条）**
+>
+> 本仓库（`Arke-Plus`）是基于 **[Koimsurai](https://github.com/Koimsurai)** 原创开源项目 **[Arke](https://github.com/Koimsurai/Arke)** 的**非官方个人修改版**，基线版本为 **`v0.12.1`**（提交 `7676050`）。
+>
+> - **上游原项目**：<https://github.com/Koimsurai/Arke>（原作者：[Koimsurai](https://github.com/Koimsurai)）
+> - **开源协议**：沿用原项目 [AGPL-3.0-only](LICENSE) 协议，完整保留原始 [LICENSE](LICENSE)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)；本修改版所有新增代码同样以 `AGPL-3.0-only` 协议开源。
+> - **修改人及日期**：[Leightan](https://github.com/Leightan)，**2026-12-10**
+> - **主要修改内容**：
+>   1. **独立 `Win+E` 自定义目录快捷键**（`1055e9a`）：仅将 `Win+E` 映射到 Arke 打开指定目录，不接管 Windows 默认资源管理器及其他软件的打开目录行为，不破坏桌面与右键菜单。
+>   2. **Listary V6 原生 `FileAppPlugin` 联动插件**（`b2d8bb7`、`8950465`，`tools/listary-plugin/`）：完整实现 Listary V6 全部 9 项 `FileAppPluginFeatures` 接口（标签页目录识别、打开目录、打开并选中文件、打开文件等）。
+>   3. **目录内直接打字搜索当前目录及子文件夹**（`f21fbcd`）：在「设置 › 搜索」新增 `type_to_search` 开关，在列表中直接输入文件名（含中文输入法上屏）即可搜索本目录及全部子目录。
+> - **免责声明**：Arke 官方正式版仅由原作者发布于 <https://github.com/Koimsurai/Arke/releases>。本仓库由修改者独立维护，与原作者 Koimsurai 无关。
+
 <p align="center"><img src="crates/app/assets/brand/arke.svg" width="96" alt="Arke 标志"></p>
 
 <h1 align="center">Arke</h1>

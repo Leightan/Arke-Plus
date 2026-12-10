@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Native Listary V6 FileAppPlugin for Arke (unofficial modification of Koimsurai/Arke, 2026-12-10).
+
 using System;
 using System.Collections;
 using System.Collections.Generic;
