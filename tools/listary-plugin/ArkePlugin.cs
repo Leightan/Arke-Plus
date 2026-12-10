@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Listary.FileAppPlugin.Arke
 {
-    public sealed class ArkePlugin : IFileAppPlugin
+    public sealed class ArkePlugin : IFileAppPlugin, IOpenFolder, IOpenFolderAndSelectFile
     {
         private IFileAppPluginHost _host;
 
@@ -56,9 +56,29 @@ namespace Listary.FileAppPlugin.Arke
             }
             return new ArkeWindow(hWnd, _host);
         }
+
+        public Task<bool> OpenFolder(string path)
+        {
+            IntPtr hWnd = ArkeIpc.FindArkeWindow();
+            if (hWnd == IntPtr.Zero)
+            {
+                return Task.FromResult(false);
+            }
+            return Task.FromResult(ArkeIpc.OpenFolder(hWnd, path));
+        }
+
+        public Task<bool> OpenFolderAndSelectFile(string path)
+        {
+            IntPtr hWnd = ArkeIpc.FindArkeWindow();
+            if (hWnd == IntPtr.Zero)
+            {
+                return Task.FromResult(false);
+            }
+            return Task.FromResult(ArkeIpc.OpenFolderAndSelectFile(hWnd, path));
+        }
     }
 
-    public sealed class ArkeWindow : IFileWindow, IGetFileTabs
+    public sealed class ArkeWindow : IFileWindow, IGetFileTabs, IOpenFolder, IOpenFolderAndSelectFile
     {
         private readonly IntPtr _hWnd;
         private readonly IFileAppPluginHost _host;
@@ -116,9 +136,19 @@ namespace Listary.FileAppPlugin.Arke
                 _host.Logger.LogWarning(ex, message);
             }
         }
+
+        public Task<bool> OpenFolder(string path)
+        {
+            return Task.FromResult(ArkeIpc.OpenFolder(_hWnd, path));
+        }
+
+        public Task<bool> OpenFolderAndSelectFile(string path)
+        {
+            return Task.FromResult(ArkeIpc.OpenFolderAndSelectFile(_hWnd, path));
+        }
     }
 
-    public sealed class ArkeTab : IFileTab, IGetFolder, IOpenFolder, IOpenFolderAndSelectFile
+    public sealed class ArkeTab : IFileTab, IGetFolder, IOpenFolder, IOpenFolderAndSelectFile, IOpenFile
     {
         private readonly IntPtr _hWnd;
         private readonly string _folder;
@@ -138,51 +168,17 @@ namespace Listary.FileAppPlugin.Arke
 
         public Task<bool> OpenFolder(string path)
         {
-            if (string.IsNullOrEmpty(path))
-            {
-                return Task.FromResult(false);
-            }
-            try
-            {
-                Dictionary<string, object> req = new Dictionary<string, object>();
-                req["v"] = 1;
-                req["cmd"] = "open";
-                req["path"] = path;
-                return Task.FromResult(ArkeIpc.SendOkCommand(_hWnd, req));
-            }
-            catch (Exception ex)
-            {
-                LogWarning("OpenFolder failed", ex);
-                return Task.FromResult(false);
-            }
+            return Task.FromResult(ArkeIpc.OpenFolder(_hWnd, path));
         }
 
         public Task<bool> OpenFolderAndSelectFile(string path)
         {
-            if (string.IsNullOrEmpty(path))
-            {
-                return Task.FromResult(false);
-            }
-            try
-            {
-                string dir = Path.GetDirectoryName(path);
-                string name = Path.GetFileName(path);
-                if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(name))
-                {
-                    return OpenFolder(path);
-                }
-                Dictionary<string, object> req = new Dictionary<string, object>();
-                req["v"] = 1;
-                req["cmd"] = "open";
-                req["path"] = dir;
-                req["select"] = new string[] { name };
-                return Task.FromResult(ArkeIpc.SendOkCommand(_hWnd, req));
-            }
-            catch (Exception ex)
-            {
-                LogWarning("OpenFolderAndSelectFile failed", ex);
-                return Task.FromResult(false);
-            }
+            return Task.FromResult(ArkeIpc.OpenFolderAndSelectFile(_hWnd, path));
+        }
+
+        public Task<bool> OpenFile(string path)
+        {
+            return Task.FromResult(ArkeIpc.OpenFolderAndSelectFile(_hWnd, path));
         }
 
         private void LogWarning(string message, Exception ex)
@@ -219,6 +215,9 @@ namespace Listary.FileAppPlugin.Arke
             IntPtr changeInfo);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr FindWindowW(string lpClassName, string lpWindowName);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern int GetClassNameW(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -230,6 +229,44 @@ namespace Listary.FileAppPlugin.Arke
             uint fuFlags,
             uint uTimeout,
             out IntPtr lpdwResult);
+
+        internal static IntPtr FindArkeWindow()
+        {
+            return FindWindowW("ArkeWindow", null);
+        }
+
+        internal static bool OpenFolder(IntPtr hWnd, string path)
+        {
+            if (hWnd == IntPtr.Zero || string.IsNullOrEmpty(path))
+            {
+                return false;
+            }
+            Dictionary<string, object> req = new Dictionary<string, object>();
+            req["v"] = 1;
+            req["cmd"] = "open";
+            req["path"] = path;
+            return SendOkCommand(hWnd, req);
+        }
+
+        internal static bool OpenFolderAndSelectFile(IntPtr hWnd, string path)
+        {
+            if (hWnd == IntPtr.Zero || string.IsNullOrEmpty(path))
+            {
+                return false;
+            }
+            string dir = Path.GetDirectoryName(path);
+            string name = Path.GetFileName(path);
+            if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(name))
+            {
+                return OpenFolder(hWnd, path);
+            }
+            Dictionary<string, object> req = new Dictionary<string, object>();
+            req["v"] = 1;
+            req["cmd"] = "open";
+            req["path"] = dir;
+            req["select"] = new string[] { name };
+            return SendOkCommand(hWnd, req);
+        }
 
         internal static string GetWindowClassName(IntPtr hWnd)
         {
