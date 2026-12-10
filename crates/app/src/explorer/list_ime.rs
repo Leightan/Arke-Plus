@@ -247,6 +247,10 @@ impl EntityInputHandler for Explorer {
             });
             return;
         }
+        if self.type_to_search_on(cx) {
+            self.start_direct_search(text, window, cx);
+            return;
+        }
         self.type_ahead(text, cx);
     }
 

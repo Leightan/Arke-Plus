@@ -560,6 +560,31 @@ impl Explorer {
         cx.notify();
     }
 
+    /// Starts searching this folder and all subfolders from text typed directly in the file list.
+    pub(super) fn start_direct_search(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_scope(scope::Scope::Subfolders, cx);
+        self.panel.dismissed = false;
+        let text = text.to_owned();
+        self.filter_input
+            .update(cx, |input, cx| input.set_text(text, cx));
+        self.take_typed_conditions(cx);
+        let query = self.box_query(cx);
+        if query != self.query {
+            self.query = query;
+            self.panel.strip_open = false;
+            self.panel.menu = None;
+            self.on_query_changed(cx);
+        }
+        let focus = self.filter_input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
     /// Down in the filter box: focus the list and select the first item (or keep the cursor).
     pub(super) fn filter_to_list(
         &mut self,

@@ -1089,3 +1089,37 @@ fn a_localized_folder_sorts_jumps_and_renames_by_its_shown_name(cx: &mut TestApp
         "the shown name is edited"
     );
 }
+
+#[gpui::test]
+fn type_to_search_finds_files_in_subfolders(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        r"C:\work",
+        vec![dir("sub"), file("top_report.txt", 1), file("other.txt", 1)],
+    );
+    fs.insert_dir(r"C:\work\sub", vec![file("nested_report.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\work");
+    wait_until(cx, &view, "load C:\\work", loaded(r"C:\work"));
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.type_to_search = true, cx);
+        });
+    });
+
+    cx.simulate_keystrokes("r e p");
+    wait_until(cx, &view, "direct search results", |v| {
+        v.search.mode
+            && v.search
+                .results
+                .as_ref()
+                .is_some_and(|r| !r.searching && r.hits.len() == 2)
+    });
+    let hit_names: Vec<String> = view.update(cx, |v, _| {
+        v.search
+            .results
+            .as_ref()
+            .map_or_default(|r| r.hits.iter().map(|h| h.entry.name.to_string()).collect())
+    });
+    assert!(hit_names.contains(&"top_report.txt".to_owned()));
+    assert!(hit_names.contains(&"nested_report.txt".to_owned()));
+}

@@ -1066,9 +1066,23 @@ impl Explorer {
         }
         // Taken here, the key is stopped, so Windows doesn't also make it a character for the
         // list's input method handler (`list_ime.rs`): a letter counts once.
+        if self.type_to_search_on(cx) {
+            if text != " " {
+                self.start_direct_search(text, window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         if self.type_ahead(text, cx) {
             cx.stop_propagation();
         }
+    }
+
+    pub(super) fn type_to_search_on(&self, cx: &gpui::App) -> bool {
+        !self.search.mode
+            && !self.is_filtering()
+            && crate::settings::SettingsStore::try_global(cx)
+                .is_some_and(|s| s.read(cx).settings.type_to_search)
     }
 
     /// Type-to-select with `text`, typed or committed by an input method (`list_ime.rs`). False

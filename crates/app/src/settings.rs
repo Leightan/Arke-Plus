@@ -914,6 +914,8 @@ pub(crate) struct Settings {
     /// Where the search box searches when Ctrl+F opens it (#513).
     #[serde(deserialize_with = "lenient::search_default")]
     pub(crate) search_default: crate::explorer::scope::Scope,
+    /// Typing directly in a folder's file list opens the search box for this folder and subfolders.
+    pub(crate) type_to_search: bool,
     /// Ctrl+T searches the whole PC. Needs an index, off by default.
     pub(crate) global_search: bool,
     /// Global search skips build and package cache folders (`node_modules`, Rust `target`, ...).
@@ -1267,6 +1269,7 @@ impl Default for Settings {
             external_preview: String::new(),
             external_preview_switch: String::new(),
             search_default: crate::explorer::scope::Scope::default(),
+            type_to_search: false,
             global_search: false,
             search_network: Vec::new(),
             search_network_auto: true,
@@ -3832,6 +3835,7 @@ mod tests {
             material: Material::MicaAlt,
             hidden_sections: vec![SidebarSection::Network],
             search_default: crate::explorer::scope::Scope::default(),
+            type_to_search: false,
             status_chip: true,
             taskbar_pins_id: None,
             ..v0_11.clone()
